@@ -1,0 +1,42 @@
+[project]
+name = "careops-mcp"
+version = "0.1.0"
+description = "CareOps Copilot - mock enterprise systems (ticketing, notifications) exposed as MCP servers"
+authors = [{ name = "Tarun", email = "tarunisco@gmail.com" }]
+license = "MIT"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "mcp>=1.30.0,<2",
+    "psycopg[binary,pool]>=3.3.10",
+    "pydantic-settings>=2.16.4",
+    "uvicorn>=0.58.0",
+]
+
+[project.scripts]
+careops-mcp = "careops_mcp.app:main"
+
+[build-system]
+requires = ["uv_build>=0.8.0,<0.9"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "careops_mcp"
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "ASYNC", "RUF"]
+ignore = ["S101"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["integration: requires running infrastructure (Postgres, Mailpit)"]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+]

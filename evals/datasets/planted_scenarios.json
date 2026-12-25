@@ -1,0 +1,66 @@
+{
+  "seed": 42,
+  "scale": 1.0,
+  "scenarios": [
+    {
+      "id": "S1-denial-spike",
+      "title": "Imaging claim denial spike for Summit Blue Health Plan",
+      "window": [
+        "2026-09-01",
+        "2026-11-30"
+      ],
+      "signal": "Denial rate for Summit Blue outpatient Radiology claims rises from ~7% to ~40%.",
+      "root_cause": "Payer began requiring prior authorization for advanced imaging (CO-197: precertification absent).",
+      "evidence": [
+        "ops.claims denial_reason_code = 'CO-197'",
+        "payer_id = Summit Blue",
+        "department_type = radiology"
+      ]
+    },
+    {
+      "id": "S2-ed-wait-surge",
+      "title": "ED wait-time surge at the Arizona flagship hospital",
+      "window": [
+        "2026-10-06",
+        "2026-10-26"
+      ],
+      "signal": "ED median wait time ~+70%, ED boarding up, left-without-being-seen risk.",
+      "root_cause": "HL7 integration engine degradation delaying lab/ADT messages, compounded by elevated RN call-outs.",
+      "evidence": [
+        "ops.service_metrics HL7-ENGINE latency/error spike",
+        "ops.incidents SEV2 HL7 backlog",
+        "ops.shift_assignments called_out rate for ED RNs",
+        "ops.bed_census boarding_patients"
+      ]
+    },
+    {
+      "id": "S3-iv-stockout",
+      "title": "IV infusion set stockouts in Texas and Florida",
+      "window": [
+        "2026-07-15",
+        "2026-09-15"
+      ],
+      "signal": "Repeated stockouts of a critical IV infusion set at TX and FL facilities.",
+      "root_cause": "Crestline Medical Supply late deliveries (on-time ~35% vs 95% SLA) - contract SLA breach.",
+      "evidence": [
+        "ops.purchase_orders status = 'late' for Crestline",
+        "ops.contracts sla_on_time_delivery_pct",
+        "ops.inventory_snapshots stockout = true"
+      ]
+    },
+    {
+      "id": "S4-invoice-price-variance",
+      "title": "Systematic over-billing by Harborview Surgical",
+      "window": [
+        "2026-06-01",
+        "2026-11-30"
+      ],
+      "signal": "~35% of Harborview Surgical invoices show 6-12% price variance vs PO.",
+      "root_cause": "Vendor invoicing at list price instead of contracted price after contract renewal.",
+      "evidence": [
+        "ops.invoices match_status = 'price_variance'",
+        "vendor = Harborview Surgical"
+      ]
+    }
+  ]
+}
