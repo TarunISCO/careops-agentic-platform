@@ -42,7 +42,7 @@ jobs:
       ENCRYPTION_KEY: Y2ktb25seS1mZXJuZXQta2V5LW5vdC1mb3ItcHJvZCE=
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: apps/api/uv.lock
@@ -60,7 +60,7 @@ jobs:
         working-directory: services/mcp
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: services/mcp/uv.lock
