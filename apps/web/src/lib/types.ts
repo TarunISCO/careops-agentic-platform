@@ -29,6 +29,7 @@ export type RunOutput = {
   answer?: string;
   evidence?: Evidence[];
   stop_reason?: string;
+  unverified_citations?: string[];
 };
 
 export type Run = {

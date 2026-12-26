@@ -66,7 +66,11 @@ class ScriptedLLM:
                 "tool_calls": tool_calls,
             }
         else:
-            msg = {"role": "assistant", "content": f"Done. Tool said: {last['content']}"}
+            # One real citation and one invented (tool-name) citation: only the real one may survive.
+            msg = {
+                "role": "assistant",
+                "content": f"Done [ticket:TKT9999999] [{TOOL}:title=x]. Tool said: {last['content']}",
+            }
         return llm_gateway.LLMResult(
             message=msg,
             model="scripted/test",
@@ -222,6 +226,9 @@ async def test_approved_action_executes_once_with_edited_arguments(
     assert executed == [{"title": "P2: HL7 backlog"}], "executes exactly once, with reviewer's edits"
     assert run["output"]["evidence"][0]["source_id"] == "TKT9999999"
     assert "TKT9999999" in run["output"]["answer"]
+    assert "[ticket:TKT9999999]" in run["output"]["answer"]
+    assert f"[{TOOL}:" not in run["output"]["answer"]
+    assert run["output"]["unverified_citations"] == [f"{TOOL}:title=x"]
     assert float(run["cost_usd"]) == pytest.approx(0.0024)
     assert {s["kind"] for s in run["steps"]} == {"llm", "tool"}
 

@@ -13,6 +13,7 @@ from psycopg_pool import AsyncConnectionPool
 from sqlalchemy import select
 
 from careops.agents import events
+from careops.agents.citations import verify_citations
 from careops.agents.graph import RunContext, build_graph
 from careops.agents.workflows import WORKFLOWS
 from careops.audit import service as audit
@@ -220,10 +221,17 @@ class AgentRunner:
                 else:
                     values = snapshot.values
                     status = "succeeded"
+                    evidence = values.get("evidence", [])
+                    answer, unverified = verify_citations(values.get("final_answer") or "", evidence)
+                    if unverified:
+                        log.warning(
+                            "agent.unverified_citations_removed", run_id=str(run_id), citations=unverified
+                        )
                     output = {
-                        "answer": values.get("final_answer"),
+                        "answer": answer,
                         "stop_reason": values.get("stop_reason"),
-                        "evidence": values.get("evidence", []),
+                        "evidence": evidence,
+                        "unverified_citations": unverified,
                     }
                     root.update(output=output)
         except asyncio.CancelledError:
@@ -251,7 +259,12 @@ class AgentRunner:
                     resource_type="agent_run",
                     resource_id=str(run_id),
                     run_id=run_id,
-                    details={"status": status, "cost_usd": str(run.cost_usd), "error": error},
+                    details={
+                        "status": status,
+                        "cost_usd": str(run.cost_usd),
+                        "error": error,
+                        "unverified_citations_removed": len((output or {}).get("unverified_citations", [])),
+                    },
                 )
             await s.commit()
         await events.publish(run_id, "run.status", {"status": status, "output": output, "error": error})

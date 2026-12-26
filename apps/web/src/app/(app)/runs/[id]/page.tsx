@@ -138,6 +138,12 @@ async function RunView({ params }: { params: Promise<{ id: string }> }) {
                 {run.output.stop_reason && run.output.stop_reason !== "completed" ? (
                   <CardDescription>Stopped: {humanize(run.output.stop_reason)}</CardDescription>
                 ) : null}
+                {run.output.unverified_citations?.length ? (
+                  <CardDescription>
+                    {run.output.unverified_citations.length} citation
+                    {run.output.unverified_citations.length === 1 ? "" : "s"} removed: not backed by collected evidence.
+                  </CardDescription>
+                ) : null}
               </CardHeader>
               <CardContent>
                 <Answer text={run.output.answer} evidence={evidence} />
