@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     jwt_issuer: str = "careops-copilot"
     jwt_access_ttl_minutes: int = 15
     jwt_refresh_ttl_days: int = 7
+    jwt_refresh_reuse_grace_seconds: int = 60
 
     encryption_key: SecretStr
     cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=lambda: ["http://localhost:3000"])

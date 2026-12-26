@@ -66,11 +66,45 @@ async def login(session: AsyncSession, email: str, password: str, request_id: st
     return pair
 
 
+async def _within_rotation_grace(session: AsyncSession, stored: RefreshToken, now: datetime) -> bool:
+    """A just-rotated token may be replayed briefly (parallel requests racing on refresh), but
+    only while its family is still live, so tokens killed by logout/theft detection never qualify."""
+    grace = timedelta(seconds=get_settings().jwt_refresh_reuse_grace_seconds)
+    if stored.rotated_at is None or now - stored.rotated_at > grace:
+        return False
+    live = await session.scalar(
+        select(RefreshToken.jti)
+        .where(
+            RefreshToken.family_id == stored.family_id,
+            RefreshToken.revoked_at.is_(None),
+            RefreshToken.expires_at > now,
+        )
+        .limit(1)
+    )
+    return live is not None
+
+
 async def refresh(session: AsyncSession, refresh_token: str, request_id: str | None) -> TokenPair:
     payload = decode_token(refresh_token, "refresh")
     stored = await session.get(RefreshToken, payload["jti"], with_for_update=True)
     if stored is None:
         raise AuthenticationError("Unknown refresh token")
+    now = datetime.now(UTC)
+    if stored.revoked_at is not None and await _within_rotation_grace(session, stored, now):
+        user = await session.get(User, stored.user_id)
+        if user is None or not user.is_active:
+            raise AuthenticationError("User inactive or not found")
+        pair = await _issue(session, user, family_id=stored.family_id)
+        await audit.record(
+            session,
+            actor_type="user",
+            actor_id=str(user.id),
+            action="auth.refresh_grace_reuse",
+            request_id=request_id,
+            details={"family_id": stored.family_id},
+        )
+        await session.commit()
+        return pair
     if stored.revoked_at is not None:
         # Reuse of a rotated token => likely theft. Revoke the whole family.
         await session.execute(
@@ -92,7 +126,8 @@ async def refresh(session: AsyncSession, refresh_token: str, request_id: str | N
     user = await session.get(User, stored.user_id)
     if user is None or not user.is_active:
         raise AuthenticationError("User inactive or not found")
-    stored.revoked_at = datetime.now(UTC)
+    stored.revoked_at = now
+    stored.rotated_at = now
     pair = await _issue(session, user, family_id=stored.family_id)
     await session.commit()
     return pair
