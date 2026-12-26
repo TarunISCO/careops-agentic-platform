@@ -76,6 +76,7 @@ async def _record_llm_step(ctx: RunContext, result: llm.LLMResult, purpose: str 
             await s.scalar(
                 select(func.coalesce(func.max(AgentStep.seq), 0)).where(AgentStep.run_id == ctx.run_id)
             )
+            or 0
         ) + 1
         s.add(
             AgentStep(
@@ -211,7 +212,7 @@ def _after_tool(state: AgentState) -> str:
     return "tool_step" if state.get("pending_tool_calls") else "agent"
 
 
-def build_graph() -> StateGraph:
+def build_graph() -> StateGraph[AgentState, RunContext, AgentState, AgentState]:
     g = StateGraph(AgentState, context_schema=RunContext)
     g.add_node("agent", agent_node)
     g.add_node("tool_step", tool_step_node)

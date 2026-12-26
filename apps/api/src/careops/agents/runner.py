@@ -4,7 +4,7 @@ import asyncio
 import uuid
 import zlib
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.types import Command
@@ -165,9 +165,12 @@ class AgentRunner:
         lock_key = zlib.crc32(run_id.bytes)
         # Session-level advisory lock: guarantees a run executes on at most one worker/replica.
         async with self._pool.connection() as lock_conn:
-            got = await (
-                await lock_conn.execute("SELECT pg_try_advisory_lock(%s) AS ok", (lock_key,))
-            ).fetchone()
+            got = cast(
+                "dict[str, Any] | None",
+                await (
+                    await lock_conn.execute("SELECT pg_try_advisory_lock(%s) AS ok", (lock_key,))
+                ).fetchone(),
+            )
             if not got or not got["ok"]:
                 log.info("agent.run_locked_elsewhere", run_id=str(run_id))
                 return

@@ -864,7 +864,8 @@ class Generator:
             if f["facility_type"] in ("hospital", "clinic", "urgent_care", "pharmacy")
         ]
         n_po = self._n(60_000, 200)
-        po_rows, inv_rows = [], []
+        po_rows: list[tuple[Any, ...]] = []
+        inv_rows: list[tuple[Any, ...]] = []
         cutoff = self.cfg.end
         self.late_s3: set[tuple[int, date]] = set()
         for po_id in range(1, n_po + 1):

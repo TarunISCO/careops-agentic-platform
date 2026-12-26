@@ -79,6 +79,7 @@ async def _record_step(
             await s.scalar(
                 select(func.coalesce(func.max(AgentStep.seq), 0)).where(AgentStep.run_id == ctx.run_id)
             )
+            or 0
         ) + 1
         s.add(
             AgentStep(
