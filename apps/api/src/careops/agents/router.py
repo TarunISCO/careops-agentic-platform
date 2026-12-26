@@ -1,3 +1,4 @@
+import asyncio
 import json
 import uuid
 from collections.abc import AsyncIterator
@@ -8,6 +9,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Query, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
+from redis.exceptions import RedisError
 from sqlalchemy import select
 
 from careops.agents import events
@@ -18,13 +20,17 @@ from careops.auth.deps import SessionDep, require
 from careops.auth.providers import Principal
 from careops.core.db import get_sessionmaker
 from careops.core.errors import NotFound
+from careops.core.logging import get_logger
 from careops.db.models import AgentRun, AgentStep, LLMProviderConfig
 from careops.rbac.policy import Permission, has_permission
+
+log = get_logger(__name__)
 
 router = APIRouter(prefix="/agents", tags=["agents"])
 RunAgents = Annotated[Principal, Depends(require(Permission.AGENTS_RUN))]
 
 TERMINAL = {"succeeded", "failed", "cancelled"}
+POLL_FALLBACK_S = 2.0
 
 
 class WorkflowOut(BaseModel):
@@ -168,7 +174,7 @@ async def stream_run(run_id: uuid.UUID, principal: RunAgents, session: SessionDe
             assert run is not None
             return RunOut.model_validate(run).model_dump(mode="json")
 
-    async def gen() -> AsyncIterator[str]:
+    async def live() -> AsyncIterator[str]:
         async with events.Subscription(run_id) as sub:
             snapshot = await current()
             yield f"event: snapshot\ndata: {json.dumps(snapshot)}\n\n"
@@ -187,6 +193,29 @@ async def stream_run(run_id: uuid.UUID, principal: RunAgents, session: SessionDe
                 yield f"event: {evt['event']}\ndata: {json.dumps(evt)}\n\n"
                 if evt["event"] == "run.status" and evt["data"].get("status") in TERMINAL:
                     return
+
+    async def polled() -> AsyncIterator[str]:
+        last: dict[str, Any] | None = None
+        while True:
+            snapshot = await current()
+            if snapshot != last:
+                yield f"event: snapshot\ndata: {json.dumps(snapshot)}\n\n"
+                last = snapshot
+            else:
+                yield ": keepalive\n\n"
+            if snapshot["status"] in TERMINAL:
+                return
+            await asyncio.sleep(POLL_FALLBACK_S)
+
+    async def gen() -> AsyncIterator[str]:
+        try:
+            async for chunk in live():
+                yield chunk
+        except (RedisError, OSError) as e:
+            # The event bus is an accelerator; Postgres is the source of truth, so degrade to polling.
+            log.warning("events.stream_degraded", run_id=str(run_id), error=f"{type(e).__name__}: {e}")
+            async for chunk in polled():
+                yield chunk
 
     return StreamingResponse(
         gen(),

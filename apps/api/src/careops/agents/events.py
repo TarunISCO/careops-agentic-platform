@@ -17,7 +17,9 @@ log = get_logger(__name__)
 
 @lru_cache
 def _redis() -> aioredis.Redis:
-    return aioredis.from_url(get_settings().redis_url, decode_responses=True)
+    return aioredis.from_url(
+        get_settings().redis_url, decode_responses=True, socket_connect_timeout=5, health_check_interval=30
+    )
 
 
 def _channel(run_id: uuid.UUID | str) -> str:

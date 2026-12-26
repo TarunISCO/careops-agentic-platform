@@ -9,8 +9,10 @@ from typing import Any
 
 import httpx
 import pytest
+from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import select
 
+from careops.agents import events
 from careops.agents.tools.base import Evidence, ToolContext, ToolResult, ToolSpec
 from careops.agents.tools.registry import registry
 from careops.core.db import get_sessionmaker
@@ -347,6 +349,30 @@ async def test_deleting_used_model_config_archives_it(
     async with get_sessionmaker()() as s:
         row = await s.get(LLMProviderConfig, uuid.UUID(cfg["id"]))
     assert row is not None and row.archived_at is not None and row.encrypted_api_key is None
+
+
+async def test_event_stream_degrades_to_polling_without_redis(
+    client: httpx.AsyncClient,
+    users: dict[str, dict[str, str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(llm_gateway, "chat", ScriptedLLM(fail=True))
+    req = users["requester"]
+    run_id = await _start_run(client, req)
+    await _wait_status(client, req, run_id, "failed")
+
+    class BrokenSubscription:
+        def __init__(self, *_: Any) -> None: ...
+
+        async def __aenter__(self) -> None:
+            raise RedisConnectionError("redis down (test)")
+
+        async def __aexit__(self, *_: object) -> None: ...
+
+    monkeypatch.setattr(events, "Subscription", BrokenSubscription)
+    r = await client.get(f"/agents/runs/{run_id}/events", headers=req)
+    assert r.status_code == 200
+    assert "event: snapshot" in r.text and '"status": "failed"' in r.text
 
 
 async def test_audit_chain_still_valid(client: httpx.AsyncClient) -> None:
