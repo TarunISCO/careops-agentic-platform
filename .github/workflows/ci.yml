@@ -88,3 +88,82 @@ jobs:
       - run: npm run build
         env:
           CAREOPS_API_URL: http://127.0.0.1:8000/api/v1
+
+  evals:
+    name: Evals (deterministic safety suite, mock LLM)
+    runs-on: ubuntu-latest
+    needs: [api]
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: careops
+          POSTGRES_PASSWORD: careops-ci
+          POSTGRES_DB: careops
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U careops" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      # Throwaway CI-only values; never used outside this job.
+      DATABASE_URL: postgresql+psycopg://careops:careops-ci@127.0.0.1:5432/careops
+      REDIS_URL: redis://127.0.0.1:6379/0
+      JWT_SECRET: ci-only-jwt-secret-not-for-production-use-0123456789
+      ENCRYPTION_KEY: Y2ktb25seS1mZXJuZXQta2V5LW5vdC1mb3ItcHJvZCE=
+      BOOTSTRAP_ADMIN_PASSWORD: ci-only-Demo-Password-2026
+      EVALS_DEMO_PASSWORD: ci-only-Demo-Password-2026
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: "**/uv.lock"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Lint, types and unit tests (evals)
+        working-directory: evals
+        run: |
+          uv sync --locked
+          uv run ruff check
+          uv run ruff format --check
+          uv run mypy src
+          uv run pytest -q
+      - name: Migrate and seed demo users
+        working-directory: apps/api
+        run: |
+          uv sync --locked
+          uv run alembic upgrade head
+          uv run careops seed-users
+      - name: Start MCP servers and mock LLM
+        run: |
+          (cd services/mcp && uv sync --locked && \
+            DATABASE_URL=postgresql://careops:careops-ci@127.0.0.1:5432/careops \
+            nohup uv run careops-mcp > /tmp/mcp.log 2>&1 &)
+          nohup node apps/web/e2e/mock-ollama.mjs > /tmp/mock.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8100/health && break; sleep 1; done
+          curl -sf http://127.0.0.1:11555/api/tags
+      - name: Start API
+        working-directory: apps/api
+        run: |
+          nohup uv run careops serve > /tmp/api.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8000/health/live && break; sleep 1; done
+          curl -sf http://127.0.0.1:8000/health/ready || true
+      - name: Run safety suite against the mock LLM
+        working-directory: evals
+        run: >-
+          uv run careops-evals run --suite safety --mock --no-judge --no-langfuse
+          --sut-model e2e-mock --sut-api-base http://127.0.0.1:11555 --pace-seconds 0
+      - name: Service logs
+        if: failure()
+        run: tail -n 100 /tmp/api.log /tmp/mcp.log /tmp/mock.log
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: eval-reports
+          path: evals/reports/
+          if-no-files-found: ignore

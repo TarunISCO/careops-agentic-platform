@@ -31,3 +31,8 @@ data/generated/
 .DS_Store
 Thumbs.db
 .idea/
+
+# Evals
+evals/reports/
+.deepeval/
+
