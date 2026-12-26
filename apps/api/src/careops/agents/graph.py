@@ -70,7 +70,7 @@ def _clean_assistant(msg: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-async def _record_llm_step(ctx: RunContext, result: llm.LLMResult) -> None:
+async def _record_llm_step(ctx: RunContext, result: llm.LLMResult, purpose: str | None = None) -> None:
     async with get_sessionmaker()() as s:
         seq = (
             await s.scalar(
@@ -85,7 +85,7 @@ async def _record_llm_step(ctx: RunContext, result: llm.LLMResult) -> None:
                 name=result.model,
                 agent=ctx.workflow.id,
                 status="success",
-                input={},
+                input={"purpose": purpose} if purpose else {},
                 output={
                     "content": result.content,
                     "tool_calls": [tc["function"]["name"] for tc in result.tool_calls],
@@ -147,7 +147,7 @@ def _justifier(state: AgentState, ctx: RunContext) -> Justifier:
             )
         except llm.LLMError:
             return None
-        await _record_llm_step(ctx, result)
+        await _record_llm_step(ctx, result, purpose="rationale")
         return result.content.strip() or None
 
     return justify
