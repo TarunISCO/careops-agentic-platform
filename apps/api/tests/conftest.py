@@ -39,11 +39,11 @@ get_settings.cache_clear()
 TEST_PASSWORD = "Test-Password!2026"
 
 
-def pytest_asyncio_loop_factories(config: object, item: object) -> dict[str, object] | None:
-    if sys.platform == "win32":
+if sys.platform == "win32":
+
+    def pytest_asyncio_loop_factories(config: object, item: object) -> dict[str, object]:
         # psycopg's async driver needs a selector loop on Windows.
         return {"selector": asyncio.SelectorEventLoop}
-    return None
 
 
 @pytest.fixture(scope="session")
