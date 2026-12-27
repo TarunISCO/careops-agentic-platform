@@ -42,6 +42,7 @@ x-langfuse-depends: &langfuse-depends
 services:
   # ---------------------------------------------------------------- data plane
   postgres:
+    profiles: ["infra"]
     image: postgres:17
     restart: unless-stopped
     environment:
@@ -63,6 +64,7 @@ services:
       retries: 20
 
   redis:
+    profiles: ["infra"]
     image: redis:7
     restart: unless-stopped
     command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}", "--maxmemory-policy", "noeviction"]
@@ -77,6 +79,7 @@ services:
       retries: 20
 
   qdrant:
+    profiles: ["infra"]
     image: qdrant/qdrant:latest
     restart: unless-stopped
     ports:
@@ -91,6 +94,7 @@ services:
       retries: 20
 
   minio:
+    profiles: ["infra"]
     image: cgr.dev/chainguard/minio
     restart: unless-stopped
     entrypoint: sh
@@ -110,6 +114,7 @@ services:
       retries: 20
 
   mailpit:
+    profiles: ["infra"]
     image: axllent/mailpit:latest
     restart: unless-stopped
     ports:
@@ -118,6 +123,7 @@ services:
 
   # ------------------------------------------------------------- observability
   clickhouse:
+    profiles: ["infra"]
     image: clickhouse/clickhouse-server:26.3.62.3
     restart: unless-stopped
     user: "101:101"
@@ -135,6 +141,7 @@ services:
       retries: 20
 
   langfuse-worker:
+    profiles: ["infra"]
     image: docker.langfuse.com/langfuse/langfuse-worker:${LANGFUSE_IMAGE_TAG:-4}
     restart: unless-stopped
     depends_on: *langfuse-depends
@@ -142,6 +149,7 @@ services:
       <<: *langfuse-env
 
   langfuse-web:
+    profiles: ["infra"]
     image: docker.langfuse.com/langfuse/langfuse:${LANGFUSE_IMAGE_TAG:-4}
     restart: unless-stopped
     depends_on: *langfuse-depends
@@ -164,48 +172,72 @@ services:
       LANGFUSE_INIT_USER_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD}
 
   # --------------------------------------------------------------- application
-  api:
-    profiles: ["app"]
+  # Apps start by default. Every infrastructure URL can be overridden (CONTAINER_*) to point the
+  # apps at external/managed services instead of the optional `infra` profile.
+  mcp:
     build:
-      context: ./apps/api
+      context: ./services/mcp
     restart: unless-stopped
-    env_file: .env
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
-      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
-      QDRANT_URL: http://qdrant:6333
-      LANGFUSE_HOST: http://langfuse-web:3000
-      SMTP_HOST: mailpit
-      OLLAMA_BASE_URL: http://host.docker.internal:11434
+      DATABASE_URL: ${CONTAINER_MCP_DATABASE_URL:-postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}}
+      SMTP_HOST: ${CONTAINER_SMTP_HOST:-mailpit}
+      SMTP_PORT: ${CONTAINER_SMTP_PORT:-1025}
     depends_on:
       postgres:
         condition: service_healthy
+        required: false
+    ports:
+      - 127.0.0.1:${MCP_HOST_PORT:-8100}:8100
+
+  api:
+    build:
+      context: ./apps/api
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: ${CONTAINER_DATABASE_URL:-postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}}
+      REDIS_URL: ${CONTAINER_REDIS_URL:-redis://:${REDIS_PASSWORD}@redis:6379/0}
+      QDRANT_URL: ${CONTAINER_QDRANT_URL:-http://qdrant:6333}
+      LANGFUSE_HOST: ${CONTAINER_LANGFUSE_HOST:-http://langfuse-web:3000}
+      SMTP_HOST: ${CONTAINER_SMTP_HOST:-mailpit}
+      SMTP_PORT: ${CONTAINER_SMTP_PORT:-1025}
+      # LLMs run on the host (Ollama) or at an external provider configured per user in the UI.
+      OLLAMA_BASE_URL: ${CONTAINER_OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      MCP_SERVERS: '{"ticketing": "http://mcp:8100/ticketing/mcp", "notifications": "http://mcp:8100/notifications/mcp"}'
+      RUN_MIGRATIONS: ${RUN_MIGRATIONS:-true}
+      SEED_DEMO_USERS: ${SEED_DEMO_USERS:-true}
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    depends_on:
+      postgres:
+        condition: service_healthy
+        required: false
       redis:
         condition: service_healthy
+        required: false
       qdrant:
         condition: service_healthy
+        required: false
+      mcp:
+        condition: service_healthy
     ports:
-      - 127.0.0.1:8000:8000
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/live')"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
+      - 127.0.0.1:${API_HOST_PORT:-8000}:8000
 
   web:
-    profiles: ["app"]
     build:
       context: ./apps/web
-      args:
-        NEXT_PUBLIC_API_URL: http://localhost:8000
     restart: unless-stopped
     environment:
-      API_INTERNAL_URL: http://api:8000
+      CAREOPS_API_URL: http://api:8000/api/v1
+      DEMO_MODE: ${DEMO_MODE:-true}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-${BOOTSTRAP_ADMIN_PASSWORD}}
     depends_on:
       api:
         condition: service_healthy
     ports:
-      - 127.0.0.1:3000:3000
+      - 127.0.0.1:${WEB_HOST_PORT:-3000}:3000
 
 volumes:
   postgres_data:

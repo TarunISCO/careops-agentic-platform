@@ -89,6 +89,17 @@ jobs:
         env:
           CAREOPS_API_URL: http://127.0.0.1:8000/api/v1
 
+  images:
+    name: Container images (build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Validate compose (apps only, and with the infra profile)
+        run: |
+          docker compose config --quiet
+          docker compose --profile infra config --quiet
+      - run: docker compose build
+
   evals:
     name: Evals (deterministic safety suite, mock LLM)
     runs-on: ubuntu-latest

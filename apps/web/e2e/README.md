@@ -14,7 +14,7 @@ Ollama's `/api/chat`, so the tests exercise the real LiteLLM connector without a
 
 ## Running
 
-Prerequisites: infra (`docker compose up -d`), the MCP server and the API are running, the demo
+Prerequisites: infra (`docker compose --profile infra up -d postgres redis qdrant minio mailpit clickhouse langfuse-web langfuse-worker`), the MCP server and the API are running, the demo
 users are seeded, and `apps/web/.env.local` has `DEMO_MODE=true` and `DEMO_PASSWORD`.
 
 ```powershell
